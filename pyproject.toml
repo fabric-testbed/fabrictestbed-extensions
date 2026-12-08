@@ -22,7 +22,7 @@ requires-python = ">=3.11"
 dependencies = [
     "ipywidgets",
     "tabulate",
-    "fabrictestbed==2.0.8",
+    "fabrictestbed==2.0.10",
     "paramiko",
     "jinja2>=3.0.0",
     "pandas",
