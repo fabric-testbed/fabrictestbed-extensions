@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dump_provenance()` no longer returns its internal `artifact` key
 
 ### Removed
+- Remove `macos-14` from the unit test matrix. GitHub no longer provides that runner ("The configuration 'macos-14-arm64-us-default' is not supported"), so those jobs failed before starting; `macos-15` still covers macOS on ARM (PR [#533](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/533))
 - **Breaking:** remove the unused `fabrictestbed_extensions.editors` package (`AbcTopologyEditor`, `CytoscapeTopologyEditor`, `GeoTopologyEditor`) and the `fabrictestbed_extensions.images` assets it used. Nothing in the package, its tests or the FABRIC jupyter-examples used them, and `AbcTopologyEditor` called an undefined function (PR [#521](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/521))
 - **Breaking:** remove the unused `fabrictestbed_extensions.utils.node` (`NodeUtils`), `utils.slice` (`SliceUtils`) and `utils.abc_utils` (`AbcUtils`) modules. They predate fablib, nothing imports them, and they referenced undefined names that would have raised `NameError` (PR [#521](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/521))
 - Remove the `ipycytoscape` and `ipyleaflet` dependencies, which only the topology editors used (PR [#521](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/521))

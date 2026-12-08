@@ -30,7 +30,6 @@ jobs:
           # runners.
           - "ubuntu-22.04"
           - "windows-2022"
-          - "macos-14" # ARM
           - "macos-15" # ARM
 
     runs-on: ${{ matrix.os }}
