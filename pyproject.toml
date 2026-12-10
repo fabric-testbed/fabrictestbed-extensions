@@ -22,12 +22,12 @@ requires-python = ">=3.11"
 dependencies = [
     "ipywidgets",
     "tabulate",
-    "fabrictestbed==2.0.10",
+    "fabrictestbed==2.0.11",
     "paramiko",
     "jinja2>=3.0.0",
     "pandas",
     "ipython>=8.12.0",
-    "fabric_fss_utils==1.7.0",
+    "fabric_fss_utils==1.8.0",
     "atomicwrites",
     "fabric_paramiko_expect",
     # >=1.2.0 adds the S3 methods, drops unsafe POST retries, and removes the
