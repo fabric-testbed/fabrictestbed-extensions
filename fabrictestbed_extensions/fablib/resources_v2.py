@@ -139,6 +139,14 @@ def _site_summary_to_v1_dict(site_data: dict[str, Any]) -> dict[str, Any]:
         names = ResourceConstants.attribute_name_mappings[attr_key]
         non_pretty = names.get(Constants.NON_PRETTY_NAME)
 
+        # P4 switches come as a list of switches, not as a component: sum them
+        if attr_key == Constants.P4_SWITCH:
+            switches = site_data.get("p4_switches") or []
+            return (
+                sum((sw.get("capacity", 0) or 0) for sw in switches if isinstance(sw, dict)),
+                sum((sw.get("allocated", 0) or 0) for sw in switches if isinstance(sw, dict)),
+            )
+
         # Try flat summary keys first (e.g. cores_capacity, ram_capacity)
         cap_key = f"{low}_capacity"
         alloc_key = f"{low}_allocated"
