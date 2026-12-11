@@ -52,6 +52,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import math
 import sys
 import time
 import warnings
@@ -2288,23 +2289,49 @@ class Slice:
         """
         Renews the FABRIC slice's lease to the new end date.
 
-        Date is in UTC and of the form: "%Y-%m-%d %H:%M:%S %z"
+        Date is of the form: "%Y-%m-%d %H:%M:%S %z", and must carry its
+        UTC offset.
 
         Example of formatting a date for 1 day from now:
 
-        end_date = (datetime.datetime.now() + datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S %z")
+        end_date = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S %z")
 
+        The orchestrator is asked for ``end_date`` exactly; it may still
+        shorten the lease to the longest one the project allows.
 
         :param end_date: String
-        :param days: Integer
+        :param days: Integer, number of days from now
+        :raises ValidationError: if neither is given, ``end_date`` is not in
+            the expected format or is not in the future, or ``days`` is less
+            than 1
         :raises Exception: if renewal fails
         """
         if end_date is None and days is None:
             raise ValidationError("Either end_date or days must be specified!")
 
         if end_date is not None:
-            end = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S %z")
-            days = (end - datetime.now(UTC)).days
+            try:
+                end = datetime.strptime(end_date, "%Y-%m-%d %H:%M:%S %z")
+            except ValueError as e:
+                raise ValidationError(
+                    f"end_date {end_date!r} is not of the form '%Y-%m-%d %H:%M:%S %z'"
+                ) from e
+            remaining = (end - datetime.now(UTC)).total_seconds()
+            if remaining <= 0:
+                raise ValidationError(f"end_date {end_date} is not in the future")
+            # The exact end goes to the orchestrator as the lease end time. The
+            # hours only mark this submit as a renewal; they are rounded up so
+            # a renewal of less than an hour still counts as one.
+            self.submit(
+                lease_in_hours=math.ceil(remaining / 3600),
+                lease_end_time=end,
+                post_boot_config=False,
+                **kwargs,
+            )
+            return
+
+        if days < 1:
+            raise ValidationError(f"days must be at least 1, not {days}")
 
         # Directly pass the kwargs to submit
         self.submit(lease_in_hours=(days * 24), post_boot_config=False, **kwargs)
