@@ -5,6 +5,7 @@ The summary gives a site's P4 switches as a list under "p4_switches", not as a c
 the conversion reported a P4 switch capacity of 0 at every site and no site with a free P4
 switch could be found.
 """
+
 import unittest
 
 from fabrictestbed_extensions.fablib.constants import Constants
@@ -27,18 +28,28 @@ def site(**extra) -> dict:
 
 class P4SwitchAvailabilityTest(unittest.TestCase):
     def test_free_p4_switch_is_available(self):
-        d = _site_summary_to_v1_dict(site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 0}]))
+        d = _site_summary_to_v1_dict(
+            site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 0}])
+        )
         self.assertEqual(1, d[f"{P4}_capacity"])
         self.assertEqual(0, d[f"{P4}_allocated"])
         self.assertEqual(1, d[f"{P4}_available"])
 
     def test_allocated_p4_switch_is_not_available(self):
-        d = _site_summary_to_v1_dict(site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 1}]))
+        d = _site_summary_to_v1_dict(
+            site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 1}])
+        )
         self.assertEqual(0, d[f"{P4}_available"])
 
     def test_switches_of_a_site_are_added_up(self):
-        d = _site_summary_to_v1_dict(site(p4_switches=[{"name": "sw1", "capacity": 1, "allocated": 1},
-                                                       {"name": "sw2", "capacity": 1, "allocated": 0}]))
+        d = _site_summary_to_v1_dict(
+            site(
+                p4_switches=[
+                    {"name": "sw1", "capacity": 1, "allocated": 1},
+                    {"name": "sw2", "capacity": 1, "allocated": 0},
+                ]
+            )
+        )
         self.assertEqual(2, d[f"{P4}_capacity"])
         self.assertEqual(1, d[f"{P4}_available"])
 
@@ -49,7 +60,9 @@ class P4SwitchAvailabilityTest(unittest.TestCase):
             self.assertEqual(0, d[f"{P4}_available"])
 
     def test_other_columns_are_unchanged(self):
-        d = _site_summary_to_v1_dict(site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 0}]))
+        d = _site_summary_to_v1_dict(
+            site(p4_switches=[{"name": "renc-p4-sw", "capacity": 1, "allocated": 0}])
+        )
         self.assertEqual(8, d["nvme_available"])
         self.assertEqual(384, d["cores_capacity"])
 

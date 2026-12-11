@@ -143,8 +143,16 @@ def _site_summary_to_v1_dict(site_data: dict[str, Any]) -> dict[str, Any]:
         if attr_key == Constants.P4_SWITCH:
             switches = site_data.get("p4_switches") or []
             return (
-                sum((sw.get("capacity", 0) or 0) for sw in switches if isinstance(sw, dict)),
-                sum((sw.get("allocated", 0) or 0) for sw in switches if isinstance(sw, dict)),
+                sum(
+                    (sw.get("capacity", 0) or 0)
+                    for sw in switches
+                    if isinstance(sw, dict)
+                ),
+                sum(
+                    (sw.get("allocated", 0) or 0)
+                    for sw in switches
+                    if isinstance(sw, dict)
+                ),
             )
 
         # Try flat summary keys first (e.g. cores_capacity, ram_capacity)
