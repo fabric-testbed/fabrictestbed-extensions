@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `CrinkleSlice` provenance queries `missing_frames`, `reordered_frames`, `delay_gt`, `path_of` and `state_when`, each as `dump_` (dict) and `list_` (table) methods
 
 ### Changed
+- Raise the `fabrictestbed` dependency from 2.0.11 to 2.0.12, which brings `fabric-orchestrator-client` 2.0.1 and `fabric-fim` 2.0.1. FIM 2.0.1 matches equality-only node lookups with plain dictionary reads instead of evaluating the query, several times faster on large topologies, with the same results (PR [#538](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/538))
 - `NetworkService.make_ip_publicly_routable()` now validates its input: it raises `ValidationError` on a network that is not FabNetv4Ext/FabNetv6Ext, for the wrong address family, or for an address outside the subnet (or the gateway, network or broadcast address). It accepts a single address as well as a list, and returns the requested addresses (PR [#522](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/522))
 - `NetworkService.get_public_ips()` returns `None` (with a warning) while a `make_ip_publicly_routable()` request has not been submitted, instead of returning the request as if it were granted (PR [#522](https://github.com/fabric-testbed/fabrictestbed-extensions/pull/522))
 - `Interface._config_nmcli` now issues a single chained SSH command per interface instead of 6-8 round trips
