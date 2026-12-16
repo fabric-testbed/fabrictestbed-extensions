@@ -260,7 +260,10 @@ class FablibManager(Config):
                 self.ssh_thread_pool_executor = ThreadPoolExecutor(
                     execute_thread_pool_size
                 )
-        self.required_check()
+        # The bastion username is looked up from the Core API when the manager is
+        # built on first use, so a fresh setup without it can still construct
+        # FablibManager (as before the manager became lazy).
+        self.required_check(deferred=() if offline else (Constants.BASTION_USERNAME,))
         self.lock = threading.Lock()
         if ssh_connect_limit is None:
             env_limit = os.environ.get(Constants.FABRIC_SSH_CONNECT_LIMIT)
