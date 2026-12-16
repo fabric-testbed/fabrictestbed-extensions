@@ -6,7 +6,7 @@ changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 2.0.10
 
 ### Fixed
 - Fix the bandwidth of an L2 network being dropped when `NetworkService.set_bandwidth()` is called before the network's second interface is attached. Attaching the second interface turns the network into a site-to-site service (e.g. L2Bridge to L2STS), which rebuilt the service without its bandwidth, and the new interface kept its default bandwidth instead of the requested one. The requested bandwidth is now carried over and applied to interfaces attached later
