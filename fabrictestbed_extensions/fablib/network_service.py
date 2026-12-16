@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import warnings
 from typing import TYPE_CHECKING
 
 from fabrictestbed.external_api.orchestrator_client import SliverDTO
@@ -44,6 +45,7 @@ from fabrictestbed_extensions.fablib.exceptions import (
     ResourceNotFoundError,
     ValidationError,
 )
+from fabrictestbed_extensions.fablib.link_capacity import narrowest_known_hop
 
 if TYPE_CHECKING:
     from fabrictestbed_extensions.fablib.interface import Interface
@@ -1259,11 +1261,16 @@ class NetworkService(TemplateMixin):
 
         user_data = self.get_user_data()
         saved_cache = dict(self._interfaces_cache) if self._interfaces_cache else {}
+        # Requested bandwidth lives on the FIM service; carry it over, or a
+        # set_bandwidth() made before this replacement is silently dropped.
+        saved_capacities = self.get_fim().capacities
         self.get_slice().topology.remove_network_service(name=self.get_name())
 
         self.fim_network_service = self.get_slice().topology.add_network_service(
             name=name, nstype=nstype, interfaces=fim_interfaces
         )
+        if saved_capacities is not None:
+            self.fim_network_service.capacities = saved_capacities
         # Restore the interface cache so that subsequent add_interface()
         # calls still see all previously connected interfaces
         self._interfaces_cache = saved_cache
@@ -1312,6 +1319,10 @@ class NetworkService(TemplateMixin):
             # Add to cache so subsequent add_interface calls see all
             # previously connected interfaces
             self._interfaces_cache[interface.get_name()] = interface
+            # An interface attached after set_bandwidth() gets the same bandwidth
+            requested_bw = self._requested_bandwidth()
+            if requested_bw:
+                interface.set_bandwidth(bw=requested_bw)
         elif self.get_layer() == NSLayer.L3 and self.is_instantiated():
             if interface.get_site() != self.get_site():
                 raise Exception("L3 networks can only include nodes from one site")
@@ -1836,6 +1847,7 @@ class NetworkService(TemplateMixin):
         ns_type = self.__calculate_l2_nstype(interfaces=interfaces, ero_enabled=True)
         self.get_fim().set_properties(type=ns_type, ero=ero)
         self._invalidate_cache()
+        self._check_requested_bandwidth()
 
     def set_bandwidth(self, bw: int):
         """
@@ -1856,7 +1868,68 @@ class NetworkService(TemplateMixin):
         for interface in self.get_interfaces():
             interface.set_bandwidth(bw=bw)
 
+        self._check_requested_bandwidth()
         return self
+
+    def _requested_bandwidth(self) -> int | None:
+        """Bandwidth set with :py:meth:`set_bandwidth`, or None if not set."""
+        capacities = self.get_fim().capacities
+        return getattr(capacities, "bw", None) if capacities else None
+
+    def _requested_route_hops(self) -> list[str] | None:
+        """Hops set with :py:meth:`set_l2_route_hops`, or None if not set."""
+        ero = self.get_fim().ero
+        if not ero:
+            return None
+        try:
+            return list(ero.get()[1].get()[0])
+        except Exception:
+            return None
+
+    def _check_requested_bandwidth(self) -> None:
+        """
+        Warn when the requested bandwidth exceeds what the requested route
+        can carry, before the slice is submitted.
+
+        Only checks once both a bandwidth and route hops are set. Advertised
+        capacity can be stale or unknown, so this warns instead of failing.
+        """
+        bw = self._requested_bandwidth()
+        hops = self._requested_route_hops()
+        if not bw or hops is None:
+            return
+        interfaces = self.get_interfaces()
+        if len(interfaces) != 2:
+            return
+        src, dst = (ifs.get_site() for ifs in interfaces)
+        try:
+            ev = (
+                self.get_fablib_manager()
+                .get_resources()
+                .get_path_bottleneck(src, dst, hops)
+            )
+        except Exception as e:
+            logging.debug(f"{self.get_name()}: could not check path capacity: {e}")
+            return
+        path = " -> ".join(ev["path"])
+        if ev["bottleneck"] is not None and ev["bottleneck"] >= bw:
+            return
+        blocking = narrowest_known_hop(ev, bw)
+        if blocking is None:
+            logging.info(
+                f"{self.get_name()}: part of {path} has unknown capacity; "
+                f"cannot check the requested {bw} Gbps"
+            )
+            return
+        msg = (
+            f"{self.get_name()}: requested {bw} Gbps but path {path} has only "
+            f"{blocking['usable']:g} Gbps usable on {blocking['from']} - "
+            f"{blocking['to']}; the reservation is likely to fail. Use "
+            f"fablib.find_paths('{src}', '{dst}', bandwidth={bw}) to find a path "
+            f"that fits."
+        )
+        logging.warning(msg)
+        warnings.warn(msg, stacklevel=3)
 
     def get_bandwidth(self) -> int:
         """
