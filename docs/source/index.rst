@@ -139,6 +139,7 @@ FABLib functionality is made available in these modules:
    artifact_manager_ui
    attestable_switch
    resources_v2
+   link_capacity
    validator
    config
    constants

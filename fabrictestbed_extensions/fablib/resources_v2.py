@@ -45,6 +45,11 @@ from typing import Any
 from fabrictestbed.slice_editor import AdvertisedTopology
 
 from fabrictestbed_extensions.fablib.constants import Constants
+from fabrictestbed_extensions.fablib.link_capacity import (
+    LinkGraph,
+    parse_link,
+    parse_links,
+)
 from fabrictestbed_extensions.fablib.site import ResourceConstants
 from fabrictestbed_extensions.utils.utils import Utils
 
@@ -61,6 +66,8 @@ LINK_PRETTY_NAMES: dict[str, str] = {
     "bandwidth": "Capacity (Gbps)",
     "available_bandwidth": "Available (Gbps)",
     "allocated_bandwidth": "Allocated (Gbps)",
+    "port_speed": "Port Speed (Gbps)",
+    "usable_bandwidth": "Usable (Gbps)",
     "sites": "Sites",
 }
 
@@ -279,6 +286,7 @@ class ResourcesV2:
         self._sites_data: list[dict[str, Any]] = []
         self._hosts_data: list[dict[str, Any]] = []
         self._links_data: list[dict[str, Any]] = []
+        self._link_graph: LinkGraph | None = None
         self._facility_ports_data: list[dict[str, Any]] = []
 
         # Keyed lookup for sites
@@ -373,6 +381,7 @@ class ResourcesV2:
 
         # ---- links ----
         self._links_data = summary.get("links") or []
+        self._link_graph = None
 
         # ---- facility ports ----
         self._facility_ports_data = summary.get("facility_ports") or []
@@ -727,9 +736,21 @@ class ResourcesV2:
         filter_function: Callable | None = None,
         pretty_names: bool = True,
     ) -> object:
-        """List all inter-site links as a table."""
+        """
+        List all inter-site links as a table.
+
+        Besides the advertised ``bandwidth`` (capacity) and
+        ``available_bandwidth``, each row has two derived columns:
+
+        * ``port_speed``: line rate of the slowest endpoint port, from its
+          interface name (``None`` if it cannot be told).
+        * ``usable_bandwidth``: what one new L2PTP reservation can get on this
+          link: available, clamped to capacity. ``None`` (unknown) when
+          capacity or availability is not advertised, or when an endpoint port
+          is slower than the advertised capacity.
+        """
         return Utils.list_table(
-            self._links_data,
+            [self._link_row(link) for link in self._links_data],
             fields=fields,
             title="Links",
             output=output,
@@ -758,6 +779,92 @@ class ResourcesV2:
                     pretty_names_dict=LINK_PRETTY_NAMES if pretty_names else {},
                 )
         return f"Link '{link_name}' not found."
+
+    @staticmethod
+    def _link_row(rec: dict[str, Any]) -> dict[str, Any]:
+        """Copy of a link record with ``port_speed`` and ``usable_bandwidth``."""
+        row = dict(rec)
+        link = parse_link(rec)
+        row["port_speed"] = link.port_limit if link else None
+        row["usable_bandwidth"] = link.usable if link else None
+        return row
+
+    def get_link_graph(self) -> LinkGraph:
+        """
+        Site graph of the backbone links, for path planning.
+
+        :rtype: LinkGraph
+        """
+        if self._link_graph is None:
+            self._link_graph = LinkGraph(parse_links(self._links_data))
+        return self._link_graph
+
+    def find_paths(
+        self,
+        source: str,
+        end: str,
+        bandwidth: float | None = None,
+        max_hops: int = 6,
+        limit: int = 5,
+    ) -> dict:
+        """
+        Find backbone paths between two sites that can carry a reservation.
+
+        An L2PTP reservation rides one physical link on every hop, so a path
+        is only as good as its narrowest hop (its *bottleneck*), and parallel
+        links between two sites are not added together.
+
+        Example::
+
+            result = fablib.find_paths("TACC", "GATECH", bandwidth=25)
+            for p in result["paths"]:
+                print(p["path"], p["bottleneck"])
+            net.set_l2_route_hops(result["paths"][0]["route_hops"])
+
+        :param source: source site
+        :type source: str
+        :param end: destination site
+        :type end: str
+        :param bandwidth: Gbps the reservation needs; ``None`` lists all fully
+            known paths, widest first
+        :type bandwidth: float
+        :param max_hops: maximum number of links on a path
+        :type max_hops: int
+        :param limit: maximum number of paths in each list
+        :type limit: int
+        :return: ``{"paths", "widest", "unknown"}``. Each path is a dict with
+            ``path`` (sites), ``route_hops`` (intermediate sites, for
+            ``set_l2_route_hops``), ``hops`` (per-hop link, capacity, port
+            speed and usable Gbps) and ``bottleneck`` (Gbps, ``None`` if
+            unknown). ``paths`` meet ``bandwidth``, fewest hops first;
+            ``widest`` is the known path with the largest bottleneck;
+            ``unknown`` would qualify except for hops whose capacity is unknown.
+        :rtype: dict
+        :raises ValueError: if either site has no backbone link data
+        """
+        return self.get_link_graph().find_paths(
+            source, end, bandwidth=bandwidth, max_hops=max_hops, limit=limit
+        )
+
+    def get_path_bottleneck(
+        self, source: str, end: str, hops: list[str] | None = None
+    ) -> dict:
+        """
+        Usable bandwidth of the backbone path ``source -> *hops -> end``.
+
+        Consecutive sites must share a direct link for the hop to be known.
+
+        :param source: source site
+        :type source: str
+        :param end: destination site
+        :type end: str
+        :param hops: intermediate sites, as passed to ``set_l2_route_hops``
+        :type hops: list[str]
+        :return: same shape as one path from :py:meth:`find_paths`
+        :rtype: dict
+        """
+        path = [source] + list(hops or []) + [end]
+        return self.get_link_graph().evaluate(path)
 
     def get_link_list(self) -> list[str]:
         """Return a list of all link names."""

@@ -1363,6 +1363,52 @@ Host * !bastion.fabric-testbed.net
             )
         )
 
+    def find_paths(
+        self,
+        source: str,
+        end: str,
+        bandwidth: float | None = None,
+        max_hops: int = 6,
+        limit: int = 5,
+        update: bool = False,
+    ) -> dict:
+        """
+        Find backbone paths between two sites that can carry an L2PTP
+        reservation of ``bandwidth`` Gbps.
+
+        A path is only as good as its narrowest hop, and parallel links between
+        two sites are not added together. Pass a path's ``route_hops`` to
+        :py:meth:`~fabrictestbed_extensions.fablib.network_service.NetworkService.set_l2_route_hops`.
+
+        Example::
+
+            result = fablib.find_paths("TACC", "GATECH", bandwidth=25)
+            best = result["paths"][0]
+            net.set_l2_route_hops(best["route_hops"])
+            net.set_bandwidth(25)
+
+        See :py:meth:`~fabrictestbed_extensions.fablib.resources_v2.ResourcesV2.find_paths`
+        for the result format.
+
+        :param source: source site
+        :type source: str
+        :param end: destination site
+        :type end: str
+        :param bandwidth: Gbps needed; ``None`` lists known paths, widest first
+        :type bandwidth: float
+        :param max_hops: maximum number of links on a path
+        :type max_hops: int
+        :param limit: maximum number of paths in each list
+        :type limit: int
+        :param update: refresh the cached resources first
+        :type update: bool
+        :return: ``{"paths", "widest", "unknown"}``
+        :rtype: dict
+        """
+        return self.get_resources(update=update).find_paths(
+            source, end, bandwidth=bandwidth, max_hops=max_hops, limit=limit
+        )
+
     def get_links(self, update: bool = True) -> ResourcesV2:
         """
         Get the resources object (which includes links).
