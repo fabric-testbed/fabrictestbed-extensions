@@ -25,56 +25,34 @@
 
 """Backbone link capacity and path planning for L2PTP bandwidth reservations.
 
-Works on the inter-site link records from the resources summary::
+Each backbone link is described by two sources, joined by link name:
+
+* the link record from the resources summary, for the two sites and the
+  endpoint ports::
 
     {"name": ..., "sites": ["GATECH", "WASH"], "layer": "L2",
-     "bandwidth": 10, "available_bandwidth": 8,
      "endpoints": [{"site": "WASH", "port": "HundredGigE0/0/0/15.3401"}, ...]}
+
+* the link in the advertised FIM topology, following the FIM convention:
+  ``capacities`` is the link's total capacity, ``capacity_allocations`` is
+  what existing reservations already hold, and each interface's
+  ``capacities`` is its port speed.
 
 Bandwidth values are in Gbps. Three rules keep the numbers honest:
 
+* What a new reservation can use on a link is capacity minus allocations.
 * A reservation rides one physical link on every hop, so when two sites are
   joined by parallel links, what one reservation can get is the best *single*
   link between them, never the sum.
-* Available bandwidth is clamped to the advertised capacity.
-* A link with no advertised capacity or availability, or whose advertised
-  capacity exceeds the speed of one of its endpoint ports, is *unknown*
-  (``None``). It is never assumed to have room, and paths through it are
-  reported separately.
+* A link with no advertised capacity, or whose capacity exceeds the speed of
+  one of its ports, is *unknown* (``None``). It is never assumed to have
+  room, and paths through it are reported separately.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator, Optional
-
-# Interface-name prefix -> line rate (Gbps). Bundle-Ether and unknown names give no bound.
-_PORT_SPEEDS = [
-    ("FourHundredGigE", 400.0),
-    ("HundredGigE", 100.0),
-    ("FiftyGigE", 50.0),
-    ("FortyGigE", 40.0),
-    ("TwentyFiveGigE", 25.0),
-    ("TenGigE", 10.0),
-]
-
-
-def port_speed(port: Optional[str]) -> Optional[float]:
-    """
-    Line rate implied by a router interface name.
-
-    :param port: interface name, e.g. ``TenGigE0/0/0/20/0.3401``
-    :type port: str
-    :return: speed in Gbps (``10.0`` for the example), or ``None`` if unknown
-    :rtype: float
-    """
-    if not port:
-        return None
-    for prefix, speed in _PORT_SPEEDS:
-        if re.match(prefix + r"\d", port):
-            return speed
-    return None
 
 
 def _num(value: Any) -> Optional[float]:
@@ -83,6 +61,15 @@ def _num(value: Any) -> Optional[float]:
     if isinstance(value, (int, float)):
         return float(value)
     return None
+
+
+def _bw(fim_element: Any, prop: str) -> Optional[float]:
+    """``bw`` of a FIM element's ``capacities``/``capacity_allocations``, or None."""
+    try:
+        value = fim_element.get_property(prop)
+    except Exception:
+        return None
+    return _num(getattr(value, "bw", None)) if value is not None else None
 
 
 @dataclass
@@ -94,32 +81,36 @@ class Link:
     site_b: str
     layer: Optional[str]
     capacity: Optional[float]
-    available: Optional[float]
+    allocated: float = 0.0
     ports: list = field(default_factory=list)
-    port_limit: Optional[float] = None  # slowest endpoint interface, from its name
+    port_limit: Optional[float] = None  # slowest endpoint port
 
     @property
     def usable(self) -> Optional[float]:
         """
-        Bandwidth a new reservation can use on this link, or ``None`` if unknown.
+        Bandwidth a new reservation can use on this link: capacity minus
+        allocations, or ``None`` if unknown.
 
-        When an endpoint port is slower than the advertised capacity, the
-        advertisement is inconsistent and there is no way to tell how much of
-        the port is already reserved, so the link is unknown rather than guessed.
+        When a port is slower than the advertised capacity, the advertisement
+        is inconsistent and there is no way to tell how much of the port is
+        really free, so the link is unknown rather than guessed.
         """
-        if self.capacity is None or self.available is None:
+        if self.capacity is None:
             return None
         if self.port_limit is not None and self.port_limit < self.capacity:
             return None
-        return max(0.0, min(self.available, self.capacity))
+        return max(0.0, self.capacity - self.allocated)
 
 
-def parse_link(rec: dict) -> Optional[Link]:
+def parse_link(rec: dict, fim_link: Any = None) -> Optional[Link]:
     """
-    Convert one link record to a :class:`Link`.
+    Build a :class:`Link` from a summary link record and its FIM link.
 
-    :param rec: link record from the resources summary
+    :param rec: link record from the resources summary (sites, endpoints)
     :type rec: dict
+    :param fim_link: the link of the same name in the advertised FIM topology
+        (capacity, allocations, port speeds); without it the link is unknown
+    :type fim_link: fim.user.link.Link
     :return: the link, or ``None`` if the record does not join two distinct sites
     :rtype: Link
     """
@@ -127,30 +118,40 @@ def parse_link(rec: dict) -> Optional[Link]:
     if len(sites) != 2 or sites[0] == sites[1]:
         return None
     endpoints = rec.get("endpoints") or []
-    speeds = [port_speed(ep.get("port")) for ep in endpoints]
-    known = [v for v in speeds if v is not None]
+    capacity, allocated, port_speeds = None, 0.0, []
+    if fim_link is not None:
+        capacity = _bw(fim_link, "capacities")
+        allocated = _bw(fim_link, "capacity_allocations") or 0.0
+        for iface in getattr(fim_link, "interface_list", None) or []:
+            speed = _bw(iface, "capacities")
+            if speed is not None:
+                port_speeds.append(speed)
     return Link(
         name=rec.get("name") or "",
         site_a=sites[0],
         site_b=sites[1],
         layer=rec.get("layer"),
-        capacity=_num(rec.get("bandwidth")),
-        available=_num(rec.get("available_bandwidth")),
+        capacity=capacity,
+        allocated=allocated,
         ports=[f"{ep.get('site')}:{ep.get('port')}" for ep in endpoints],
-        port_limit=min(known) if known else None,
+        port_limit=min(port_speeds) if port_speeds else None,
     )
 
 
-def parse_links(raw_links: Iterable[dict]) -> list[Link]:
+def parse_links(raw_links: Iterable[dict], fim_links: Any = None) -> list[Link]:
     """
-    Convert link records to :class:`Link` objects, skipping malformed records.
+    Build :class:`Link` objects, skipping malformed records.
 
     :param raw_links: link records from the resources summary
     :type raw_links: Iterable[dict]
+    :param fim_links: FIM topology links by name (``topology.links``)
+    :type fim_links: dict
     :return: parsed links
     :rtype: list[Link]
     """
-    return [link for link in (parse_link(r) for r in raw_links) if link is not None]
+    fim_links = fim_links or {}
+    links = (parse_link(r, fim_links.get(r.get("name"))) for r in raw_links)
+    return [link for link in links if link is not None]
 
 
 class LinkGraph:
@@ -242,6 +243,7 @@ class LinkGraph:
                     "to": b,
                     "link": link.name if link else None,
                     "capacity": link.capacity if link else None,
+                    "allocated": link.allocated if link else None,
                     "port_speed": link.port_limit if link else None,
                     "ports": list(link.ports) if link else [],
                     "usable": bw,
@@ -371,6 +373,8 @@ def format_path(ev: dict) -> str:
     lines = [f"{' -> '.join(ev['path'])}   bottleneck: {_fmt(ev['bottleneck'])}"]
     for hop in ev["hops"]:
         cap = _fmt(hop["capacity"])
+        if hop["capacity"] is not None and hop["allocated"]:
+            cap += f" ({_fmt(hop['allocated'])} allocated)"
         if (
             hop["capacity"] is not None
             and hop["port_speed"] is not None

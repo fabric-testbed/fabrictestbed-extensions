@@ -739,18 +739,19 @@ class ResourcesV2:
         """
         List all inter-site links as a table.
 
-        Besides the advertised ``bandwidth`` (capacity) and
-        ``available_bandwidth``, each row has two derived columns:
+        Each row also has columns derived from the advertised FIM topology
+        (loaded on first use), where a link's ``capacities`` is its total
+        capacity and ``capacity_allocations`` what reservations already hold:
 
-        * ``port_speed``: line rate of the slowest endpoint port, from its
-          interface name (``None`` if it cannot be told).
+        * ``allocated_bandwidth``: bandwidth held by existing reservations.
+        * ``port_speed``: speed of the slowest endpoint port.
         * ``usable_bandwidth``: what one new L2PTP reservation can get on this
-          link: available, clamped to capacity. ``None`` (unknown) when
-          capacity or availability is not advertised, or when an endpoint port
-          is slower than the advertised capacity.
+          link: capacity minus allocations. ``None`` (unknown) when capacity
+          is not advertised, or when a port is slower than the capacity.
         """
+        fim_links = self._fim_links()
         return Utils.list_table(
-            [self._link_row(link) for link in self._links_data],
+            [self._link_row(link, fim_links) for link in self._links_data],
             fields=fields,
             title="Links",
             output=output,
@@ -780,11 +781,22 @@ class ResourcesV2:
                 )
         return f"Link '{link_name}' not found."
 
-    @staticmethod
-    def _link_row(rec: dict[str, Any]) -> dict[str, Any]:
-        """Copy of a link record with ``port_speed`` and ``usable_bandwidth``."""
+    def _fim_links(self) -> dict[str, Any]:
+        """FIM topology links by name; empty if the topology cannot be loaded."""
+        try:
+            self._ensure_topology_loaded()
+            return self._topology.links
+        except Exception as e:
+            log.warning(f"Could not load the topology for link capacity: {e}")
+            return {}
+
+    def _link_row(self, rec: dict[str, Any], fim_links: dict) -> dict[str, Any]:
+        """Copy of a link record with allocated, port speed and usable columns."""
         row = dict(rec)
-        link = parse_link(rec)
+        link = parse_link(rec, fim_links.get(rec.get("name")))
+        row["allocated_bandwidth"] = (
+            link.allocated if link and link.capacity is not None else None
+        )
         row["port_speed"] = link.port_limit if link else None
         row["usable_bandwidth"] = link.usable if link else None
         return row
@@ -796,7 +808,11 @@ class ResourcesV2:
         :rtype: LinkGraph
         """
         if self._link_graph is None:
-            self._link_graph = LinkGraph(parse_links(self._links_data))
+            fim_links = self._fim_links()
+            graph = LinkGraph(parse_links(self._links_data, fim_links))
+            if not fim_links:
+                return graph  # try the topology again next time
+            self._link_graph = graph
         return self._link_graph
 
     def find_paths(
