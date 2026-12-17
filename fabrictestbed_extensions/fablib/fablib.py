@@ -262,8 +262,14 @@ class FablibManager(Config):
                 )
         # The bastion username is looked up from the Core API when the manager is
         # built on first use, so a fresh setup without it can still construct
-        # FablibManager (as before the manager became lazy).
-        self.required_check(deferred=() if offline else (Constants.BASTION_USERNAME,))
+        # FablibManager (as before the manager became lazy). With an id_token
+        # passed in, the project ID is likewise taken from the token then.
+        deferred = ()
+        if not offline:
+            deferred = (Constants.BASTION_USERNAME,)
+            if self.get_id_token():
+                deferred += (Constants.PROJECT_ID,)
+        self.required_check(deferred=deferred)
         self.lock = threading.Lock()
         if ssh_connect_limit is None:
             env_limit = os.environ.get(Constants.FABRIC_SSH_CONNECT_LIMIT)
@@ -975,6 +981,12 @@ Host * !bastion.fabric-testbed.net
             log.debug("Fabric manager initialized!")
             # Update Project ID to be same as in Slice Manager
             self.set_project_id(project_id=self.manager.get_project_id())
+            if self.get_project_id() is None:
+                self.manager = None
+                raise ConfigException(
+                    "Missing required configuration: project_id (not set and not "
+                    "found in the token). Pass project_id or set FABRIC_PROJECT_ID."
+                )
             self.runtime_config[Constants.PROJECT_NAME] = (
                 self.manager.get_project_name()
             )

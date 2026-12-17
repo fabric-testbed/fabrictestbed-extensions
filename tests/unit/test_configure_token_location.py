@@ -211,3 +211,73 @@ def test_missing_token_file_on_jupyterhub_suggests_restarting(tmp_path, monkeypa
         Config(fabric_rc=str(tmp_path / "missing_rc"), offline=False)
     assert "restart your server" in str(err.value)
     assert "fabric-cli tokens create" not in str(err.value)
+
+
+# Server mode (e.g. fabric_api_mcp): an id_token passed in, no project ID.
+
+
+class FakeManagerV2:
+    """Stands in for FabricManagerV2, which takes the project ID from the token."""
+
+    token_project = "from-token"
+
+    def __init__(self, *, project_id=None, **kwargs):
+        self.project_id = project_id or FakeManagerV2.token_project
+
+    def get_project_id(self):
+        return self.project_id
+
+    def get_project_name(self):
+        return "name"
+
+
+@pytest.fixture
+def server_mode(tmp_path, monkeypatch):
+    import fabrictestbed_extensions.fablib.fablib as fablib_mod
+
+    monkeypatch.setattr(fablib_mod, "FabricManagerV2", FakeManagerV2)
+    monkeypatch.setattr(fablib_mod.Utils, "is_reachable", lambda **kw: True)
+    monkeypatch.setattr(FablibManager, "determine_bastion_username", lambda self: None)
+    FakeManagerV2.token_project = "from-token"
+
+    def make(**kwargs):
+        return FablibManager(
+            fabric_rc=str(tmp_path / "missing_rc"),
+            id_token="dummy",
+            no_ssh=True,
+            validate_config=False,
+            **kwargs,
+        )
+
+    return make
+
+
+def test_id_token_without_project_id_takes_it_from_the_token(server_mode):
+    fablib = server_mode()
+    assert fablib.get_project_id() is None
+
+    fablib.get_manager()
+
+    assert fablib.get_project_id() == "from-token"
+
+
+def test_id_token_whose_token_has_no_project_still_fails_clearly(server_mode):
+    FakeManagerV2.token_project = None
+    fablib = server_mode()
+
+    with pytest.raises(ConfigException, match="project_id"):
+        fablib.get_manager()
+
+
+def test_id_token_offline_still_requires_project_id(server_mode):
+    with pytest.raises(ConfigException, match="project_id"):
+        server_mode(offline=True, bastion_username="user_0001")
+
+
+def test_token_file_still_requires_project_id(tmp_path, monkeypatch):
+    # Refreshing a token file needs the project, so it cannot be deferred.
+    token = tmp_path / ".tokens.json"
+    _write_token(token, "from-hub")
+    monkeypatch.setenv("FABRIC_TOKEN_LOCATION", str(token))
+    with pytest.raises(ConfigException, match="project_id"):
+        FablibManager(fabric_rc=str(tmp_path / "missing_rc"))
