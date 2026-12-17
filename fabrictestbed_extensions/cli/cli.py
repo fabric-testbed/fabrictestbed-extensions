@@ -1985,8 +1985,13 @@ def setup(
     When --config-dir is specified, all files are read from and written to
     that directory. An existing fabric_rc in the directory is used for
     configuration; default paths outside the directory are not consulted.
+
+    Without --config-dir, the token file is $FABRIC_TOKEN_LOCATION when it is
+    set. On FABRIC JupyterHub that is /home/fabric/.tokens.json, which the hub
+    renews every time the server starts; a separate token file would not be.
     """
     try:
+        self_contained = config_dir is not None
         config_dir = (
             os.path.expanduser(config_dir) if config_dir else _DEFAULT_TOKEN_DIR
         )
@@ -2014,10 +2019,18 @@ def setup(
         pid = projectid or rc.get(Constants.FABRIC_PROJECT_ID)
         pname = projectname or rc.get(Constants.FABRIC_PROJECT_NAME)
 
-        # All file paths are resolved from fabric_rc in config_dir,
-        # falling back to config_dir-based defaults (no env var lookups)
-        config_token_path = rc.get("FABRIC_TOKEN_LOCATION") or os.path.join(
-            config_dir, "id_token.json"
+        # File paths are resolved from fabric_rc in config_dir, falling back to
+        # config_dir-based defaults. The one exception is the token file without
+        # --config-dir: $FABRIC_TOKEN_LOCATION comes first, as for every other
+        # command. JupyterHub sets it to the token file it renews at each server
+        # start; writing a token elsewhere and pointing fabric_rc at it leaves
+        # fablib on a token nothing renews, which fails once its refresh token does.
+        rc_token_path = rc.get(Constants.FABRIC_TOKEN_LOCATION)
+        env_token_path = (
+            None if self_contained else os.getenv(Constants.FABRIC_TOKEN_LOCATION)
+        )
+        config_token_path = (
+            env_token_path or rc_token_path or os.path.join(config_dir, "id_token.json")
         )
         bastion_key_path = rc.get("FABRIC_BASTION_KEY_LOCATION") or os.path.join(
             config_dir, "fabric_bastion_key"
@@ -2227,6 +2240,14 @@ def setup(
             click.echo(f"  {fabric_rc_path}")
         else:
             click.echo(f"fabric_rc exists, skipping (use --overwrite to replace)")
+            if rc_token_path and rc_token_path != config_token_path:
+                click.echo(
+                    f"WARNING: {fabric_rc_path} sets FABRIC_TOKEN_LOCATION={rc_token_path}, "
+                    f"which fablib uses instead of {config_token_path}. Change that line to "
+                    f"export FABRIC_TOKEN_LOCATION={config_token_path} "
+                    f"or re-run with --overwrite.",
+                    err=True,
+                )
 
         click.echo("\nConfiguration complete!")
 

@@ -281,10 +281,19 @@ class Config:
         if not offline and not self.get_id_token():
             token_location = self.get_token_location()
             if not os.path.exists(token_location):
+                if self.is_jupyterhub():
+                    hint = (
+                        "  On FABRIC JupyterHub the token is written to "
+                        f"{Constants.DEFAULT_TOKEN_LOCATION} when your server starts: "
+                        "restart your server (File > Hub Control Panel > Stop My Server), "
+                        "and make sure fabric_rc does not point FABRIC_TOKEN_LOCATION elsewhere."
+                    )
+                else:
+                    hint = "  To get a token, run: fabric-cli tokens create"
                 raise ConfigException(
                     f"Token file not found at: {token_location}\n"
                     f"  Set FABRIC_TOKEN_LOCATION env var or token_location in fabric_rc.\n"
-                    f"  To get a token, run: fabric-cli tokens create"
+                    f"{hint}"
                 )
 
     def __load_configuration(self, file_path, **kwargs):
@@ -368,12 +377,30 @@ class Config:
         self.runtime_config[Constants.FABLIB_VERSION] = fablib_version
         return ret_val
 
-    def required_check(self, partial: bool = False):
+    @staticmethod
+    def is_jupyterhub() -> bool:
+        """
+        Whether this process runs in a JupyterHub single-user server, such as FABRIC's JupyterHub
+
+        :return: True when the JupyterHub environment variables are set
+        :rtype: bool
+        """
+        return bool(
+            os.environ.get("JUPYTERHUB_USER") or os.environ.get("JUPYTERHUB_API_URL")
+        )
+
+    def required_check(self, partial: bool = False, deferred: tuple = ()):
         """
         Validates that all the required parameters are present in the loaded config
         Tries to load the parameters from environment variable or defauls if not available in config in that order
 
-        :raises AttributeError if missing required parameters are found
+        :param partial: skip every required parameter that has no default
+        :type partial: bool
+        :param deferred: required parameters that may still be missing because they are
+            filled in later (for example the bastion username, looked up from the Core API)
+        :type deferred: tuple
+
+        :raises ConfigException if missing required parameters are found
         """
         errors = []
 
@@ -391,7 +418,9 @@ class Config:
                 elif attr_props.get(Constants.DEFAULT) is not None:
                     self.runtime_config[attr] = attr_props.get(Constants.DEFAULT)
                 # Ignore validation for this parameter if no default value exists and this partial check
-                elif attr_props.get(Constants.DEFAULT) is None and partial:
+                elif attr_props.get(Constants.DEFAULT) is None and (
+                    partial or attr in deferred
+                ):
                     continue
                 else:
                     env_var = attr_props.get(Constants.ENV_VAR, "N/A")
@@ -402,9 +431,17 @@ class Config:
         if errors:
             self.log.error(f"Failing Config: {self.runtime_config}")
             hints = "\n".join(errors)
+            if self.is_jupyterhub():
+                # fabric-cli configure setup writes its own token file, which JupyterHub
+                # never renews; the notebook flow keeps using the JupyterHub token.
+                setup_hint = (
+                    "  Run the configure_and_validate notebook (jupyter-examples), or call "
+                    "fablib.verify_and_configure() and fablib.save_config()."
+                )
+            else:
+                setup_hint = "  Run 'fabric-cli configure setup' for interactive setup."
             raise ConfigException(
-                f"Missing required configuration:\n{hints}\n"
-                f"  Run 'fabric-cli configure setup' for interactive setup."
+                f"Missing required configuration:\n{hints}\n{setup_hint}"
             )
 
     def get_config(self) -> dict[str, str]:
