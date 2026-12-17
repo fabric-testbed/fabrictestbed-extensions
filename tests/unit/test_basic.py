@@ -62,9 +62,13 @@ class FablibManagerTests(unittest.TestCase):
         self.assertRaises(ConfigException, FablibManager, fabric_rc=self.rcfile.name)
 
     def test_fablib_manager_test_only_project_id(self):
+        # A fresh setup (configure_and_validate.ipynb) has a project ID and a token
+        # but no bastion username yet: it is looked up from the Core API when the
+        # manager is built on first use, so construction must not fail.
         os.environ[Constants.FABRIC_PROJECT_ID] = "dummy"
         os.environ[Constants.FABRIC_TOKEN_LOCATION] = self.DUMMY_TOKEN_LOCATION
-        self.assertRaises(Exception, FablibManager, fabric_rc=self.rcfile.name)
+        fablib = FablibManager(fabric_rc=self.rcfile.name)
+        self.assertIsNone(fablib.get_bastion_username())
 
     def test_fablib_manager_test_only_token_location(self):
         os.environ[Constants.FABRIC_TOKEN_LOCATION] = "dummy"
