@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "fabrictestbed_extensions"
-version = "2.0.11"
+version = "2.1.0"
 description = "FABRIC Python Client Library and CLI Extensions"
 authors = [
   { name = "Paul Ruth", email = "pruth@renci.org" },
@@ -22,7 +22,7 @@ requires-python = ">=3.11"
 dependencies = [
     "ipywidgets",
     "tabulate",
-    "fabrictestbed==2.0.13",
+    "fabrictestbed==2.1.0",
     "paramiko",
     "jinja2>=3.0.0",
     "pandas",

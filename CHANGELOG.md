@@ -6,10 +6,10 @@ changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2.0.11
+## 2.1.0
 
 ### Changed
-- Raise the `fabrictestbed` dependency from 2.0.12 to 2.0.13, which brings `fabric-orchestrator-client` 2.1.0 and `fabric-fim` 2.1.0, the versions used by the 2.1 FABRIC control framework. FIM 2.1.0 keeps node ids and an unset gateway when a sliver is written as JSON, and reads empty slivers and empty containers back from JSON; nothing else changes from 2.0.1
+- Raise the `fabrictestbed` dependency from 2.0.12 to 2.1.0, which brings `fabric-orchestrator-client` 2.1.0 and `fabric-fim` 2.1.0, the versions used by the 2.1 FABRIC control framework. FIM 2.1.0 keeps node ids and an unset gateway when a sliver is written as JSON, and reads empty slivers and empty containers back from JSON; nothing else changes from 2.0.1
 
 ## 2.0.10
 
