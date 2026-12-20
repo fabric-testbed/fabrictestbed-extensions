@@ -6,6 +6,11 @@ changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+- Fix the first FABRIC call hanging when no bastion username is configured, such as on a fresh setup. Since 2.1.0 the bastion-username check is deferred to the first build of the manager, which looks the username up from the Core API (`determine_bastion_username` → `get_user_info` → `get_manager`). The manager was marked built only after the build returned, so that lookup started another build, which did the same, without end, each step making network calls. `get_manager()` now marks the manager built before building it, so the lookup uses the manager being built, and clears the mark if the build fails so the next call tries again
+
 ## 2.1.0
 
 ### Changed
