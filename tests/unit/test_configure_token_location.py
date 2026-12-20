@@ -281,3 +281,68 @@ def test_token_file_still_requires_project_id(tmp_path, monkeypatch):
     monkeypatch.setenv("FABRIC_TOKEN_LOCATION", str(token))
     with pytest.raises(ConfigException, match="project_id"):
         FablibManager(fabric_rc=str(tmp_path / "missing_rc"))
+
+
+# Lazy manager build without a bastion username: the build looks the
+# username up through get_user_info -> get_manager, which must not re-enter
+# the build (it recursed, making network calls, instead of returning).
+
+
+class FakeUserInfoManager(FakeManagerV2):
+    built = 0
+    fail_user_info = False
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        FakeUserInfoManager.built += 1
+
+    def get_user_info(self):
+        if FakeUserInfoManager.fail_user_info:
+            raise RuntimeError("Core API unreachable")
+        return {"bastion_login": "user_0001"}
+
+
+@pytest.fixture
+def lazy_build(tmp_path, monkeypatch):
+    import fabrictestbed_extensions.fablib.fablib as fablib_mod
+
+    monkeypatch.setattr(fablib_mod, "FabricManagerV2", FakeUserInfoManager)
+    monkeypatch.setattr(fablib_mod.Utils, "is_reachable", lambda **kw: True)
+    FakeUserInfoManager.built = 0
+    FakeUserInfoManager.fail_user_info = False
+
+    def make():
+        return FablibManager(
+            fabric_rc=str(tmp_path / "missing_rc"),
+            id_token="dummy",
+            project_id="p1",
+            no_ssh=True,
+            validate_config=False,
+        )
+
+    return make
+
+
+def test_lazy_build_looks_up_bastion_username_once(lazy_build):
+    fablib = lazy_build()
+    assert fablib.get_bastion_username() is None
+
+    manager = fablib.get_manager()
+
+    assert manager is fablib.get_manager()
+    assert FakeUserInfoManager.built == 1
+    assert fablib.get_bastion_username() == "user_0001"
+
+
+def test_failed_lazy_build_raises_and_is_retried(lazy_build):
+    FakeUserInfoManager.fail_user_info = True
+    fablib = lazy_build()
+
+    with pytest.raises(RuntimeError, match="Core API unreachable"):
+        fablib.get_manager()
+    assert FakeUserInfoManager.built == 1
+
+    FakeUserInfoManager.fail_user_info = False
+    fablib.get_manager()
+    assert FakeUserInfoManager.built == 2
+    assert fablib.get_bastion_username() == "user_0001"

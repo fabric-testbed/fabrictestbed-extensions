@@ -1944,8 +1944,16 @@ Host * !bastion.fabric-testbed.net
         :rtype: FabricManagerV2
         """
         if not self._manager_built and not self._offline:
-            self.__build_manager()
+            # Mark the manager built before building it: the build looks up
+            # the bastion username (determine_bastion_username ->
+            # get_user_info), which calls get_manager again. That nested call
+            # must use the manager being built, not start another build.
             self._manager_built = True
+            try:
+                self.__build_manager()
+            except BaseException:
+                self._manager_built = False
+                raise
             if self._validate_config and not self.get_no_ssh():
                 self.verify_and_configure(validate_only=True)
         return self.manager
