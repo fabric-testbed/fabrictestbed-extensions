@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- Raise the `fabrictestbed` dependency from 2.1.0 to 2.1.1. Requests to the Orchestrator and the Credential Manager now send `User-Agent: fabrictestbed/<version>` (previously `python-requests/<version>`), and an application built on fablib, such as LoomAI, can add its own headers with `fabrictestbed.external_api.client_headers.set_client_headers()` or, for one block of work, `client_headers()`. The Orchestrator uses them to count requests by client and by actor (user or agent) ([fabrictestbed#114](https://github.com/fabric-testbed/fabrictestbed/pull/114))
+
 ### Fixed
 - Fix the first FABRIC call hanging when no bastion username is configured, such as on a fresh setup. Since 2.1.0 the bastion-username check is deferred to the first build of the manager, which looks the username up from the Core API (`determine_bastion_username` → `get_user_info` → `get_manager`). The manager was marked built only after the build returned, so that lookup started another build, which did the same, without end, each step making network calls. `get_manager()` now marks the manager built before building it, so the lookup uses the manager being built, and clears the mark if the build fails so the next call tries again
 
