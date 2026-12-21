@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Changed
+- Raise the `fabrictestbed` dependency from 2.1.1 to 2.1.2. It adds `fabrictestbed.external_api.client_headers.orchestrator_token()`, which runs the Orchestrator calls in a block under another token, and `create_agent_token()` on the Credential Manager client and `FabricManagerV2`, which mints a Credential Manager agent token limited to named slices. Together they let an application such as LoomAI run an agent's FABRIC calls under a token the Orchestrator limits ([fabrictestbed#116](https://github.com/fabric-testbed/fabrictestbed/pull/116), [#118](https://github.com/fabric-testbed/fabrictestbed/pull/118))
 - Raise the `fabrictestbed` dependency from 2.1.0 to 2.1.1. Requests to the Orchestrator and the Credential Manager now send `User-Agent: fabrictestbed/<version>` (previously `python-requests/<version>`), and an application built on fablib, such as LoomAI, can add its own headers with `fabrictestbed.external_api.client_headers.set_client_headers()` or, for one block of work, `client_headers()`. The Orchestrator uses them to count requests by client and by actor (user or agent) ([fabrictestbed#114](https://github.com/fabric-testbed/fabrictestbed/pull/114))
 
 ### Fixed
